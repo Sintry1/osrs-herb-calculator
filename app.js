@@ -67,8 +67,7 @@ let farmingParams = {
     // Diary bonuses
     kandarinDiaryBonus: 10, // 0, 10, 17, or 25 (None, Medium, Hard, Elite)
     kourendDiary: true, // Kourend & Kebos Hard completed
-    // What the herbs are sold as, and who does the processing
-    herbProduct: 'unf', // 'grimy' | 'clean' | 'unf'
+    // Who does the processing — each herb picks its own most profitable sale route
     zahurClean: false,  // Pay Zahur 200 gp per herb to clean it
     zahurPotion: false, // Pay Zahur 200 gp per unfinished potion
     // Protected patches (user-selectable)
@@ -120,10 +119,9 @@ function syncUIToParams() {
     attasSeedCheck.checked = farmingParams.attasSeed;
     kandarinDiarySelect.value = farmingParams.kandarinDiaryBonus;
     kourendDiaryCheck.checked = farmingParams.kourendDiary;
-    herbProductSelect.value = farmingParams.herbProduct;
     zahurCleanCheck.checked = farmingParams.zahurClean;
     zahurPotionCheck.checked = farmingParams.zahurPotion;
-    syncZahurVisibility();
+    syncZahurHint();
     patchWeissCheck.checked = farmingParams.patches.weiss;
     patchTrollheimCheck.checked = farmingParams.patches.trollheim;
     patchHarmonyCheck.checked = farmingParams.patches.harmony;
@@ -174,9 +172,6 @@ const farmingCapeCheck = document.getElementById('farmingCape');
 const attasSeedCheck = document.getElementById('attasSeed');
 const kandarinDiarySelect = document.getElementById('kandarinDiary');
 const kourendDiaryCheck = document.getElementById('kourendDiary');
-const herbProductSelect = document.getElementById('herbProduct');
-const zahurOptions = document.getElementById('zahurOptions');
-const zahurPotionRow = document.getElementById('zahurPotionRow');
 const zahurCleanCheck = document.getElementById('zahurClean');
 const zahurPotionCheck = document.getElementById('zahurPotion');
 const zahurHint = document.getElementById('zahurHint');
@@ -191,7 +186,6 @@ const patchCivitasCheck = document.getElementById('patchCivitas');
 const patchesDisplay = document.getElementById('patchesDisplay');
 const yieldDisplay = document.getElementById('yieldDisplay');
 const formulaText = document.getElementById('formulaText');
-const bestOptionText = document.getElementById('bestOptionText');
 
 // PWA Install prompt
 let deferredPrompt;
@@ -264,21 +258,15 @@ kourendDiaryCheck.addEventListener('change', (e) => {
     updateCalculations();
 });
 
-herbProductSelect.addEventListener('change', (e) => {
-    farmingParams.herbProduct = e.target.value;
-    syncZahurVisibility();
-    updateCalculations();
-});
-
 zahurCleanCheck.addEventListener('change', (e) => {
     farmingParams.zahurClean = e.target.checked;
-    syncZahurVisibility();
+    syncZahurHint();
     updateCalculations();
 });
 
 zahurPotionCheck.addEventListener('change', (e) => {
     farmingParams.zahurPotion = e.target.checked;
-    syncZahurVisibility();
+    syncZahurHint();
     updateCalculations();
 });
 
@@ -550,15 +538,11 @@ function getPrice(itemId) {
 
 // Herb product options: what the harvest is sold as
 const HERB_PRODUCTS = {
-    grimy: { label: 'Grimy herbs', priceLabel: 'Grimy Price', shortLabel: 'grimy' },
-    clean: { label: 'Clean herbs', priceLabel: 'Clean Price', shortLabel: 'clean' },
-    unf: { label: 'Unf. potions', priceLabel: 'Unf. Potion', shortLabel: 'unf. potions' }
+    grimy: { label: 'Grimy herbs', priceLabel: 'Grimy Price' },
+    clean: { label: 'Clean herbs', priceLabel: 'Clean Price' },
+    unf: { label: 'Unf. potions', priceLabel: 'Unf. Potion' }
 };
 const HERB_PRODUCT_KEYS = ['grimy', 'clean', 'unf'];
-
-function getHerbProduct() {
-    return HERB_PRODUCTS[farmingParams.herbProduct] ? farmingParams.herbProduct : 'unf';
-}
 
 function getSalePrice(prices, product) {
     if (product === 'grimy') return prices.grimyPrice;
@@ -581,25 +565,16 @@ function calculateProcessingCostPerHerb(product) {
     return cost;
 }
 
-function describeZahurFees(product) {
-    if (product === 'clean') {
-        return farmingParams.zahurClean
-            ? 'Zahur cleans each herb for 200 gp.'
-            : 'You clean the herbs yourself — no fee.';
-    }
-
-    const fees = (farmingParams.zahurClean ? ZAHUR_FEE : 0) + (farmingParams.zahurPotion ? ZAHUR_FEE : 0);
-    const vialNote = ' A vial of water is costed in either way.';
-    if (fees === 0) return 'You clean and mix everything yourself — no fee.' + vialNote;
-    if (fees === 2 * ZAHUR_FEE) return 'Zahur cleans and mixes: 400 gp per potion.' + vialNote;
-    return `Zahur ${farmingParams.zahurClean ? 'cleans only' : 'mixes only'}: 200 gp per potion.` + vialNote;
+// The fees apply only to the routes that need them: cleaning is skipped when a herb is sold
+// grimy, and the potion fee only bites on the unf. route.
+function describeZahurFees() {
+    const clean = farmingParams.zahurClean ? 'Zahur cleans (200 gp/herb)' : 'You clean herbs yourself';
+    const mix = farmingParams.zahurPotion ? 'Zahur mixes (200 gp/potion)' : 'You mix potions yourself';
+    return `${clean} · ${mix}. A vial of water is costed into every unf. potion.`;
 }
 
-function syncZahurVisibility() {
-    const product = getHerbProduct();
-    zahurOptions.classList.toggle('hidden', product === 'grimy');
-    zahurPotionRow.classList.toggle('hidden', product !== 'unf');
-    zahurHint.textContent = describeZahurFees(product);
+function syncZahurHint() {
+    zahurHint.textContent = describeZahurFees();
 }
 
 function calculateProfit(seedPrice, salePrice, processingCostPerHerb, totalYield, totalPatches) {
@@ -618,9 +593,10 @@ function calculateProfit(seedPrice, salePrice, processingCostPerHerb, totalYield
     return { profit, roi, yieldPerPatch, investment, processingCost, revenue };
 }
 
-// Seed cost and yield are identical whichever way a herb is sold, so the routes differ
-// only by what one harvested herb nets after processing. The highest net unit price wins.
-function calculateRoutes(prices, totalYield, investment) {
+// Seed cost and yield are identical whichever way a herb is sold, so the routes differ only
+// by what one harvested herb nets after processing. Each herb picks its own winner — the
+// most profitable route for snapdragon is often not the one that wins for guam.
+function calculateRoutes(seedPrice, prices, totalYield, totalPatches) {
     const routes = {};
     let bestProduct = null;
 
@@ -628,8 +604,9 @@ function calculateRoutes(prices, totalYield, investment) {
         const salePrice = getSalePrice(prices, product);
         if (!salePrice) return;
 
-        const netUnitPrice = salePrice - calculateProcessingCostPerHerb(product);
-        routes[product] = { salePrice, netUnitPrice, profit: totalYield * netUnitPrice - investment };
+        const processingCostPerHerb = calculateProcessingCostPerHerb(product);
+        const stats = calculateProfit(seedPrice, salePrice, processingCostPerHerb, totalYield, totalPatches);
+        routes[product] = Object.assign({ product, salePrice, processingCostPerHerb }, stats);
 
         if (!bestProduct || routes[product].profit > routes[bestProduct].profit) {
             bestProduct = product;
@@ -637,21 +614,6 @@ function calculateRoutes(prices, totalYield, investment) {
     });
 
     return { routes, bestProduct };
-}
-
-// The single most profitable herb-and-route combination currently on the table.
-function getBestHerbOption() {
-    let best = null;
-
-    herbsData.forEach(herb => {
-        if (!herb.bestProduct) return;
-        const route = herb.routes[herb.bestProduct];
-        if (!best || route.profit > best.profit) {
-            best = { name: herb.name, product: herb.bestProduct, profit: route.profit };
-        }
-    });
-
-    return best;
 }
 
 // Main Functions
@@ -708,46 +670,46 @@ async function loadPrices() {
 function processHerbData() {
     herbsData = [];
 
-    const product = getHerbProduct();
-    const processingCostPerHerb = calculateProcessingCostPerHerb(product);
-
     HERB_DATA.forEach(([name, seedId, grimyId, cleanId, unfId, lowCTS, highCTS]) => {
         const seedPrice = getPrice(seedId);
         const grimyPrice = getPrice(grimyId);
         const cleanPrice = getPrice(cleanId);
         const unfPotionPrice = getPrice(unfId);
         const prices = { grimyPrice, cleanPrice, unfPotionPrice };
-        const salePrice = getSalePrice(prices, product);
 
-        if (seedPrice && salePrice) {
-            const totalYield = calculateTotalYield(lowCTS, highCTS);
-            const totalPatches = getTotalPatches();
-            const { profit, roi, yieldPerPatch, investment, processingCost, revenue } =
-                calculateProfit(seedPrice, salePrice, processingCostPerHerb, totalYield, totalPatches);
-            const { routes, bestProduct } = calculateRoutes(prices, totalYield, investment);
+        if (!seedPrice) return;
 
-            herbsData.push({
-                name,
-                seedPrice,
-                grimyPrice,
-                cleanPrice,
-                unfPotionPrice,
-                product,
-                salePrice,
-                processingCostPerHerb,
-                processingCost,
-                revenue,
-                routes,
-                bestProduct,
-                profit,
-                roi,
-                investment,
-                totalYield: totalYield,
-                yieldPerPatch: yieldPerPatch,
-                lowCTS,
-                highCTS
-            });
-        }
+        const totalYield = calculateTotalYield(lowCTS, highCTS);
+        const totalPatches = getTotalPatches();
+        const { routes, bestProduct } = calculateRoutes(seedPrice, prices, totalYield, totalPatches);
+
+        // No GE price for any of the three sale items — nothing to show for this herb.
+        if (!bestProduct) return;
+
+        // The card headlines the herb's own best route; the others stay on the card for comparison.
+        const best = routes[bestProduct];
+
+        herbsData.push({
+            name,
+            seedPrice,
+            grimyPrice,
+            cleanPrice,
+            unfPotionPrice,
+            routes,
+            bestProduct,
+            product: bestProduct,
+            salePrice: best.salePrice,
+            processingCostPerHerb: best.processingCostPerHerb,
+            processingCost: best.processingCost,
+            revenue: best.revenue,
+            profit: best.profit,
+            roi: best.roi,
+            investment: best.investment,
+            totalYield: totalYield,
+            yieldPerPatch: best.yieldPerPatch,
+            lowCTS,
+            highCTS
+        });
     });
 }
 
@@ -854,26 +816,7 @@ function getProtectedPatchCount() {
     return count;
 }
 
-// Footer callout naming the single best herb-and-route combination. Herbs tab only —
-// coral and allotments have no route choice.
-function renderBestOption() {
-    const best = activeTab === 'herbs' ? getBestHerbOption() : null;
-    bestOptionText.classList.toggle('hidden', !best);
-    if (!best) return;
-
-    const route = HERB_PRODUCTS[best.product].shortLabel;
-    const selected = getHerbProduct();
-    const suffix = best.product === selected
-        ? ''
-        : ` (you're viewing ${HERB_PRODUCTS[selected].shortLabel})`;
-
-    bestOptionText.textContent =
-        `★ Best: ${best.name} as ${route} · ${formatProfit(best.profit)}/run${suffix}`;
-}
-
 function updateDisplays() {
-    renderBestOption();
-
     if (activeTab === 'herbs') {
         const totalPatches = getTotalPatches();
         const protectedCount = getProtectedPatchCount();
@@ -888,11 +831,12 @@ function updateDisplays() {
         const compostName = compostNames[farmingParams.compostType];
         const deathRate = calculateDeathRate(farmingParams.compostType);
         const deathRatePercent = (deathRate * 100).toFixed(1);
-        const product = getHerbProduct();
-        const productLabel = HERB_PRODUCTS[product].label;
-        const perHerbCost = calculateProcessingCostPerHerb(product);
-        const processingLabel = perHerbCost > 0 ? ` (${formatGP(perHerbCost)}/ea)` : '';
-        formulaText.textContent = `Lvl ${farmingParams.level} | ${compostName} | ${protectedCount} protected | ${deathRatePercent}% death | Sell ${productLabel}${processingLabel}`;
+        const zahurJobs = [
+            farmingParams.zahurClean ? 'cleans' : null,
+            farmingParams.zahurPotion ? 'mixes' : null
+        ].filter(Boolean);
+        const zahurLabel = zahurJobs.length ? `Zahur ${zahurJobs.join(' & ')}` : 'Self-processed';
+        formulaText.textContent = `Lvl ${farmingParams.level} | ${compostName} | ${protectedCount} protected | ${deathRatePercent}% death | ${zahurLabel}`;
     } else if (activeTab === 'coral') {
         patchesDisplay.textContent = '2 patches';
 
@@ -958,7 +902,7 @@ function createHerbCard(herb) {
     const yieldPerDay = herb.totalYield * runs;
     const profitPerDay = herb.profit * runs;
     const profitPerWeek = profitPerDay * 7;
-    const priceLabel = HERB_PRODUCTS[herb.product].priceLabel;
+    const priceLabel = HERB_PRODUCTS[herb.bestProduct].priceLabel;
 
     const processingLine = herb.processingCost > 0 ? `
             <div class="detail-item">
@@ -966,9 +910,27 @@ function createHerbCard(herb) {
                 <span class="detail-value">${formatGP(herb.processingCost)} (${formatGP(herb.processingCostPerHerb)}/ea)</span>
             </div>` : '';
 
+    // Every priced route for this herb, winner first-class — so the runner-up is visible
+    // rather than something the user has to re-run the calculator to find.
+    const routeRows = HERB_PRODUCT_KEYS
+        .filter(product => herb.routes[product])
+        .map(product => {
+            const route = herb.routes[product];
+            const isBest = product === herb.bestProduct;
+            return `
+                <div class="route-row ${isBest ? 'route-best' : ''}">
+                    <span class="route-name">${isBest ? '★ ' : ''}${HERB_PRODUCTS[product].label}</span>
+                    <span class="route-profit ${route.profit >= 0 ? 'profit-positive' : 'profit-negative'}">${formatProfit(route.profit)}</span>
+                </div>`;
+        })
+        .join('');
+
     card.innerHTML = `
         <div class="herb-header">
-            <h2 class="herb-name">${herb.name}</h2>
+            <div class="herb-title">
+                <h2 class="herb-name">${herb.name}</h2>
+                <span class="best-route-badge">★ Sell as ${HERB_PRODUCTS[herb.bestProduct].label}</span>
+            </div>
             <div class="herb-profit ${herb.profit >= 0 ? 'profit-positive' : 'profit-negative'}">
                 ${formatProfit(herb.profit)}
             </div>
@@ -992,6 +954,11 @@ function createHerbCard(herb) {
                 <span class="detail-value">${formatGP(herb.investment)}</span>
             </div>
             ${processingLine}
+        </div>
+
+        <div class="route-compare">
+            <div class="route-compare-title">Profit by sale route</div>
+            ${routeRows}
         </div>
 
         <div class="herb-footer">

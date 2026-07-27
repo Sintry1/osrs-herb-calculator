@@ -68,22 +68,12 @@
                 <small class="param-hint">Includes all selected patches below</small>
             </div>
 
-            <div class="param-group">
-                <label for="herbProduct">Sell Harvest As:</label>
-                <select id="herbProduct" class="param-select">
-                    <option value="grimy">Grimy herbs</option>
-                    <option value="clean">Clean herbs</option>
-                    <option value="unf" selected>Unfinished potions</option>
-                </select>
-                <small class="param-hint">Prices are taken from the matching GE item</small>
-            </div>
-
-            <div class="param-group checkboxes" id="zahurOptions">
+            <div class="param-group checkboxes">
                 <label class="checkbox-label">
                     <input type="checkbox" id="zahurClean">
                     <span>Zahur cleans herbs (200 gp each)</span>
                 </label>
-                <label class="checkbox-label" id="zahurPotionRow">
+                <label class="checkbox-label">
                     <input type="checkbox" id="zahurPotion">
                     <span>Zahur makes unf. potions (200 gp each)</span>
                 </label>
@@ -240,7 +230,6 @@
 
     <!-- Footer -->
     <footer class="footer">
-        <p class="best-option hidden" id="bestOptionText"></p>
         <p class="footer-text" id="formulaText">
             Profit = (Yield × Sale Price) - (Patches × Seed Price) - Processing Costs
         </p>
