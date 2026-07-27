@@ -25,7 +25,7 @@ body {
     background-color: var(--background);
     color: var(--text-primary);
     line-height: 1.6;
-    padding-bottom: 80px;
+    padding-bottom: 110px;
 }
 
 /* Header */
@@ -471,6 +471,13 @@ body {
     bottom: 0;
     left: 0;
     right: 0;
+}
+
+.best-option {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--success-color);
+    margin-bottom: 0.35rem;
 }
 
 .footer-text {

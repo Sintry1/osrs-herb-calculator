@@ -69,6 +69,28 @@
             </div>
 
             <div class="param-group">
+                <label for="herbProduct">Sell Harvest As:</label>
+                <select id="herbProduct" class="param-select">
+                    <option value="grimy">Grimy herbs</option>
+                    <option value="clean">Clean herbs</option>
+                    <option value="unf" selected>Unfinished potions</option>
+                </select>
+                <small class="param-hint">Prices are taken from the matching GE item</small>
+            </div>
+
+            <div class="param-group checkboxes" id="zahurOptions">
+                <label class="checkbox-label">
+                    <input type="checkbox" id="zahurClean">
+                    <span>Zahur cleans herbs (200 gp each)</span>
+                </label>
+                <label class="checkbox-label" id="zahurPotionRow">
+                    <input type="checkbox" id="zahurPotion">
+                    <span>Zahur makes unf. potions (200 gp each)</span>
+                </label>
+                <small class="param-hint" id="zahurHint"></small>
+            </div>
+
+            <div class="param-group">
                 <label for="compostType">Compost Type:</label>
                 <select id="compostType" class="param-select">
                     <option value="0">None</option>
@@ -218,8 +240,9 @@
 
     <!-- Footer -->
     <footer class="footer">
+        <p class="best-option hidden" id="bestOptionText"></p>
         <p class="footer-text" id="formulaText">
-            Profit = (Yield × Unf. Potion Price) - (Patches × Seed Price)
+            Profit = (Yield × Sale Price) - (Patches × Seed Price) - Processing Costs
         </p>
         <p class="footer-credit">
             Data from <a href="https://prices.runescape.wiki" target="_blank">OSRS Wiki</a> |

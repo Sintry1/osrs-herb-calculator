@@ -1,7 +1,7 @@
 // Service Worker for OSRS Herb Profit Calculator
 // Enables offline functionality and caching
 
-const CACHE_NAME = 'osrs-herb-calc-v5';
+const CACHE_NAME = 'osrs-herb-calc-v6';
 const urlsToCache = [
     '/',
     '/index.html',
