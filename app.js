@@ -24,9 +24,55 @@ const HERB_DATA = [
     ['Torstol', 5304, 219, 269, 111, 71, 80]
 ];
 
+// Direct, tradeable potion routes made from the 15 standard unfinished herb potions.
+// [herb, potion, Herblore level, secondary, secondary ID, 3-dose/single output ID,
+//  4-dose output ID, Prescription goggles eligible, dose-amulet eligible]
+const POTION_RECIPES = [
+    ['Guam', 'Attack potion', 3, 'Eye of newt', 221, 121, 2428, true, true],
+    ['Marrentill', 'Antipoison', 5, 'Unicorn horn dust', 235, 175, 2446, true, true],
+    ['Tarromin', 'Strength potion', 12, 'Limpwurt root', 225, 115, 113, true, true],
+    ['Tarromin', 'Serum 207', 15, 'Ashes', 592, 3410, 3408, false, true],
+    ['Harralander', 'Compost potion', 22, 'Volcanic ash', 21622, 6472, 6470, true, true],
+    ['Harralander', 'Restore potion', 22, "Red spiders' eggs", 223, 127, 2430, true, true],
+    ['Harralander', 'Energy potion', 26, 'Chocolate dust', 1975, 3010, 3008, true, true],
+    ['Harralander', 'Combat potion', 36, 'Goat horn dust', 9736, 9741, 9739, true, true],
+    ['Harralander', 'Goading potion', 54, 'Aldarium', 29993, 30140, 30137, true, true],
+    ['Ranarr', 'Defence potion', 30, 'White berries', 239, 133, 2432, true, true],
+    ['Ranarr', 'Prayer potion', 38, 'Snape grass', 231, 139, 2434, true, true],
+    ['Toadflax', 'Agility potion', 34, "Toad's legs", 2152, 3034, 3032, true, true],
+    ['Toadflax', 'Saradomin brew', 81, 'Crushed nest', 6693, 6687, 6685, true, true],
+    ['Irit', 'Super attack', 45, 'Eye of newt', 221, 145, 2436, true, true],
+    ['Irit', 'Superantipoison', 48, 'Unicorn horn dust', 235, 181, 2448, true, true],
+    ['Avantoe', 'Fishing potion', 50, 'Snape grass', 231, 151, 2438, true, true],
+    ['Avantoe', 'Super energy', 52, 'Mort myre fungus', 2970, 3018, 3016, true, true],
+    ['Avantoe', 'Hunter potion', 53, 'Kebbit teeth dust', 10111, 10000, 9998, true, true],
+    ['Kwuarm', 'Super strength', 55, 'Limpwurt root', 225, 157, 2440, true, true],
+    ['Kwuarm', 'Weapon poison', 60, 'Dragon scale dust', 241, 187, null, true, false],
+    ['Huasca', 'Prayer regeneration potion', 58, 'Aldarium', 29993, 30128, 30125, true, true],
+    ['Snapdragon', 'Super restore', 63, "Red spiders' eggs", 223, 3026, 3024, true, true],
+    ['Cadantine', 'Super defence', 66, 'White berries', 239, 163, 2442, true, true],
+    ['Lantadyme', 'Antifire potion', 69, 'Dragon scale dust', 241, 2454, 2452, true, true],
+    ['Lantadyme', 'Magic potion', 76, 'Potato cactus', 3138, 3042, 3040, true, true],
+    ['Dwarf weed', 'Ranging potion', 72, 'Wine of zamorak', 245, 169, 2444, true, true],
+    ['Dwarf weed', 'Ancient brew', 85, 'Nihil dust', 26368, 26342, 26340, true, true],
+    ['Dwarf weed', 'Menaphite remedy', 88, 'Lily of the sands', 27272, 27205, 27202, true, true],
+    ['Torstol', 'Zamorak brew', 78, 'Jangerberries', 247, 189, 2450, true, true]
+];
+
+// Super combat potions are handled separately because they consume three finished
+// 4-dose super potions plus a clean Torstol or Torstol potion (unf).
+const SUPER_COMBAT_RECIPE = {
+    herb: 'Torstol',
+    potionName: 'Super combat potion',
+    level: 90,
+    componentIds: [2436, 2440, 2442], // Super attack/strength/defence(4)
+    outputId: 12695
+};
+
 // Herblore processing
 const ZAHUR_FEE = 200;          // gp per herb cleaned, and per unfinished potion made
 const VIAL_OF_WATER_ID = 227;   // Required for every unfinished potion, however it is made
+const AMULET_OF_CHEMISTRY_ID = 21163;
 
 // Coral data: [name, fragId, coralId, lowCTS, highCTS, protectionItemId, protectionQtyPerPatch]
 const GIANT_SEAWEED_ID = 21504;
@@ -82,6 +128,17 @@ let farmingParams = {
     numAllotmentPatches: 9, // Standard areas: Falador, Ardougne, Catherby, Canifis, Port Phasmatys, Hosidius + more
     allotmentProtection: false, // Pay gardener per patch
     whiteLily: false,           // Grow white lily in flower patches (1 seed per 2 allotment patches)
+    // Potion optimiser parameters
+    potion: {
+        herbloreLevel: 99,
+        growOwnHerbs: true,
+        buyUnfinished: true,
+        zahurClean: false,
+        zahurUnfinished: false,
+        growOwnSecondaries: true,
+        prescriptionGoggles: true,
+        amulet: 'alchemist'
+    }
 };
 
 // Persistence
@@ -98,7 +155,8 @@ function loadParams() {
             const parsed = JSON.parse(saved);
             // Merge saved values onto defaults to handle new keys added in future
             farmingParams = Object.assign({}, farmingParams, parsed, {
-                patches: Object.assign({}, farmingParams.patches, parsed.patches || {})
+                patches: Object.assign({}, farmingParams.patches, parsed.patches || {}),
+                potion: Object.assign({}, farmingParams.potion, parsed.potion || {})
             });
         }
     } catch (e) {
@@ -132,6 +190,15 @@ function syncUIToParams() {
     document.getElementById('numAllotmentPatchesValue').textContent = farmingParams.numAllotmentPatches;
     document.getElementById('allotmentProtection').checked = farmingParams.allotmentProtection;
     document.getElementById('whiteLily').checked = farmingParams.whiteLily;
+    document.getElementById('herbloreLevel').value = farmingParams.potion.herbloreLevel;
+    document.getElementById('herbloreLevelValue').textContent = farmingParams.potion.herbloreLevel;
+    document.getElementById('potionGrowOwnHerbs').checked = farmingParams.potion.growOwnHerbs;
+    document.getElementById('potionBuyUnfinished').checked = farmingParams.potion.buyUnfinished;
+    document.getElementById('potionZahurClean').checked = farmingParams.potion.zahurClean;
+    document.getElementById('potionZahurUnfinished').checked = farmingParams.potion.zahurUnfinished;
+    document.getElementById('potionGrowOwnSecondaries').checked = farmingParams.potion.growOwnSecondaries;
+    document.getElementById('prescriptionGoggles').checked = farmingParams.potion.prescriptionGoggles;
+    document.getElementById('potionAmulet').value = farmingParams.potion.amulet;
 }
 
 // Global state
@@ -139,6 +206,7 @@ let priceData = {};
 let herbsData = [];
 let coralData = [];
 let allotmentData = [];
+let potionsData = [];
 let currentSort = 'profit';
 let activeTab = 'herbs';
 
@@ -150,6 +218,7 @@ const loadingSpinner = document.getElementById('loadingSpinner');
 const herbsContainer = document.getElementById('herbsContainer');
 const coralContainer = document.getElementById('coralContainer');
 const allotmentContainer = document.getElementById('allotmentContainer');
+const potionsContainer = document.getElementById('potionsContainer');
 const errorMessage = document.getElementById('errorMessage');
 const sortSelect = document.getElementById('sortSelect');
 const installPrompt = document.getElementById('installPrompt');
@@ -196,6 +265,8 @@ sortSelect.addEventListener('change', (e) => {
     currentSort = e.target.value;
     if (activeTab === 'herbs') {
         renderHerbs();
+    } else if (activeTab === 'potions') {
+        renderPotions();
     } else if (activeTab === 'coral') {
         renderCoral();
     } else {
@@ -298,6 +369,7 @@ patchCivitasCheck.addEventListener('change', (e) => {
 
 // Tab navigation
 document.getElementById('tabHerbs').addEventListener('click', () => switchTab('herbs'));
+document.getElementById('tabPotions').addEventListener('click', () => switchTab('potions'));
 document.getElementById('tabCoral').addEventListener('click', () => switchTab('coral'));
 document.getElementById('tabAllotments').addEventListener('click', () => switchTab('allotments'));
 
@@ -320,6 +392,32 @@ document.getElementById('allotmentProtection').addEventListener('change', (e) =>
 
 document.getElementById('whiteLily').addEventListener('change', (e) => {
     farmingParams.whiteLily = e.target.checked;
+    updateCalculations();
+});
+
+// Potion optimiser parameter listeners
+document.getElementById('herbloreLevel').addEventListener('input', (e) => {
+    farmingParams.potion.herbloreLevel = parseInt(e.target.value);
+    document.getElementById('herbloreLevelValue').textContent = e.target.value;
+    updateCalculations();
+});
+
+[
+    ['potionGrowOwnHerbs', 'growOwnHerbs'],
+    ['potionBuyUnfinished', 'buyUnfinished'],
+    ['potionZahurClean', 'zahurClean'],
+    ['potionZahurUnfinished', 'zahurUnfinished'],
+    ['potionGrowOwnSecondaries', 'growOwnSecondaries'],
+    ['prescriptionGoggles', 'prescriptionGoggles']
+].forEach(([elementId, paramKey]) => {
+    document.getElementById(elementId).addEventListener('change', (e) => {
+        farmingParams.potion[paramKey] = e.target.checked;
+        updateCalculations();
+    });
+});
+
+document.getElementById('potionAmulet').addEventListener('change', (e) => {
+    farmingParams.potion.amulet = e.target.value;
     updateCalculations();
 });
 
@@ -623,6 +721,7 @@ async function loadPrices() {
         setLoading(true);
         errorMessage.classList.add('hidden');
         herbsContainer.innerHTML = '';
+        potionsContainer.innerHTML = '';
         coralContainer.innerHTML = '';
         allotmentContainer.innerHTML = '';
         statusText.textContent = 'Fetching prices...';
@@ -641,9 +740,11 @@ async function loadPrices() {
         processHerbData();
         processCoralData();
         processAllotmentData();
+        processPotionData();
 
         // Update UI
         renderHerbs();
+        renderPotions();
         renderCoral();
         renderAllotments();
         updateDisplays();
@@ -785,13 +886,299 @@ function processAllotmentData() {
     });
 }
 
+function getHerbIngredientName(name) {
+    const names = {
+        Guam: 'guam leaves',
+        Ranarr: 'ranarr weed',
+        Irit: 'irit leaves'
+    };
+    return names[name] || name.toLowerCase();
+}
+
+function getSelfGrownCleanHerbBase(herbRow) {
+    const [name, seedId, , , , lowCTS, highCTS] = herbRow;
+    const seedPrice = getPrice(seedId);
+    const totalYield = calculateTotalYield(lowCTS, highCTS);
+    const numPatches = getTotalPatches();
+    if (!seedPrice || totalYield <= 0 || numPatches <= 0) return null;
+
+    const farmingCostPerHerb = (seedPrice * numPatches) / totalYield;
+    const cleaningCost = farmingParams.potion.zahurClean ? ZAHUR_FEE : 0;
+    const cleaningText = farmingParams.potion.zahurClean ? 'cleaned by Zahur' : 'cleaned manually';
+
+    return {
+        type: 'self-grown',
+        cost: farmingCostPerHerb + cleaningCost,
+        farmingCostPerHerb,
+        label: 'Self-grown clean herb',
+        description: `your self-grown ${getHerbIngredientName(name)}, ${cleaningText}`
+    };
+}
+
+function getSelfGrownHerbBase(herbRow) {
+    const cleanBase = getSelfGrownCleanHerbBase(herbRow);
+    if (!cleanBase) return null;
+
+    const unfinishedCost = farmingParams.potion.zahurUnfinished ? ZAHUR_FEE : 0;
+    const vialCost = getPrice(VIAL_OF_WATER_ID) || 0;
+    const unfinishedText = farmingParams.potion.zahurUnfinished
+        ? 'made into unfinished potions by Zahur'
+        : 'mixed into unfinished potions manually';
+
+    return {
+        type: 'self-grown',
+        cost: cleanBase.cost + unfinishedCost + vialCost,
+        farmingCostPerHerb: cleanBase.farmingCostPerHerb,
+        label: 'Self-grown herb',
+        description: `${cleanBase.description} and ${unfinishedText}`
+    };
+}
+
+function getSelfGrownSecondary(secondaryId) {
+    // Snape grass is currently the only potion secondary represented by the allotment model.
+    if (secondaryId !== 231) return null;
+    const row = ALLOTMENT_DATA.find(([, , cropId]) => cropId === secondaryId);
+    if (!row) return null;
+
+    const [, seedId, , lowCTS, highCTS] = row;
+    const seedPrice = getPrice(seedId);
+    const totalYield = calculateAllotmentTotalYield(lowCTS, highCTS);
+    if (!seedPrice || totalYield <= 0) return null;
+
+    const numPatches = farmingParams.numAllotmentPatches;
+    const seedCost = numPatches * seedPrice;
+    const whiteLilySeedPrice = getPrice(WHITE_LILY_SEED_ID);
+    const whiteLilyCost = farmingParams.whiteLily && whiteLilySeedPrice
+        ? Math.ceil(numPatches / 2) * whiteLilySeedPrice
+        : 0;
+    const protItemId = row[6];
+    const protQty = row[7];
+    const protItemPrice = protItemId ? getPrice(protItemId) : null;
+    const protectionCost = !farmingParams.whiteLily && farmingParams.allotmentProtection && protItemPrice && protQty > 0
+        ? numPatches * protQty * protItemPrice
+        : 0;
+
+    return {
+        type: 'self-grown',
+        cost: (seedCost + whiteLilyCost + protectionCost) / totalYield,
+        label: 'Self-grown snape grass',
+        description: 'your self-grown snape grass'
+    };
+}
+
+function getPotionAmuletStats(doseAmuletEligible, fourDosePrice) {
+    const amuletType = farmingParams.potion.amulet;
+    if (!doseAmuletEligible || !fourDosePrice || amuletType === 'none') {
+        return { chance: 0, cost: 0, label: null };
+    }
+
+    const amuletPrice = getPrice(AMULET_OF_CHEMISTRY_ID) || 0;
+    if (!amuletPrice) return { chance: 0, cost: 0, label: null };
+    if (amuletType === 'chemistry') {
+        return {
+            chance: 0.05,
+            cost: amuletPrice * 0.05 / 5,
+            label: 'an Amulet of chemistry'
+        };
+    }
+
+    return {
+        chance: 0.15,
+        cost: amuletPrice * 0.15 / 10,
+        label: "an Alchemist's amulet"
+    };
+}
+
+function calculatePotionRoute(recipe, base, secondary) {
+    const [, potionName, level, secondaryName, , outputId, output4Id, gogglesEligible, doseAmuletEligible] = recipe;
+    const outputPrice = getPrice(outputId);
+    if (!outputPrice) return null;
+
+    const fourDosePrice = output4Id ? getPrice(output4Id) : null;
+    const amulet = getPotionAmuletStats(doseAmuletEligible, fourDosePrice);
+    const gogglesUsed = farmingParams.potion.prescriptionGoggles && gogglesEligible;
+    const secondaryQuantity = gogglesUsed ? 0.9 : 1;
+    const secondaryCost = secondary.cost * secondaryQuantity;
+    const revenue = outputPrice * (1 - amulet.chance) + (fourDosePrice || outputPrice) * amulet.chance;
+    const totalCost = base.cost + secondaryCost + amulet.cost;
+    const profit = revenue - totalCost;
+    const roi = totalCost > 0 ? profit / totalCost * 100 : 0;
+
+    return {
+        herb: recipe[0], potionName, level, secondaryName,
+        base, secondary,
+        outputPrice, fourDosePrice,
+        gogglesUsed,
+        amuletLabel: amulet.label,
+        amuletChance: amulet.chance,
+        amuletCost: amulet.cost,
+        secondaryQuantity,
+        secondaryCost,
+        totalCost,
+        revenue,
+        profit,
+        roi
+    };
+}
+
+function calculateSuperCombatRoutes(herbRow, unfinishedId) {
+    const componentPrices = SUPER_COMBAT_RECIPE.componentIds.map(getPrice);
+    const outputPrice = getPrice(SUPER_COMBAT_RECIPE.outputId);
+    if (componentPrices.some(price => !price) || !outputPrice) return [];
+
+    const bases = [];
+    if (farmingParams.potion.growOwnHerbs) {
+        const selfGrown = getSelfGrownCleanHerbBase(herbRow);
+        if (selfGrown) bases.push(selfGrown);
+    }
+    if (farmingParams.potion.buyUnfinished) {
+        const unfinishedPrice = getPrice(unfinishedId);
+        if (unfinishedPrice) {
+            bases.push({
+                type: 'bought',
+                cost: unfinishedPrice,
+                label: 'Bought Torstol potion (unf)',
+                description: 'a bought torstol potion (unf)'
+            });
+        }
+    }
+
+    const gogglesUsed = farmingParams.potion.prescriptionGoggles;
+    const torstolQuantity = gogglesUsed ? 0.9 : 1;
+    const componentCost = componentPrices.reduce((sum, price) => sum + price, 0);
+
+    return bases.map(base => {
+        const effectiveBaseCost = base.cost * torstolQuantity;
+        const totalCost = effectiveBaseCost + componentCost;
+        const profit = outputPrice - totalCost;
+        return {
+            herb: SUPER_COMBAT_RECIPE.herb,
+            potionName: SUPER_COMBAT_RECIPE.potionName,
+            level: SUPER_COMBAT_RECIPE.level,
+            secondaryName: 'Super potion components',
+            base: Object.assign({}, base, {
+                cost: effectiveBaseCost,
+                label: `${base.label}${gogglesUsed ? ' (0.9 ea avg)' : ''}`
+            }),
+            secondary: {
+                type: 'bought',
+                cost: componentCost,
+                label: 'Three bought 4-dose super potions',
+                description: 'bought super attack(4), super strength(4), and super defence(4)'
+            },
+            outputPrice,
+            fourDosePrice: outputPrice,
+            gogglesUsed,
+            amuletLabel: null,
+            amuletChance: 0,
+            amuletCost: 0,
+            secondaryQuantity: 1,
+            secondaryCost: componentCost,
+            totalCost,
+            revenue: outputPrice,
+            profit,
+            roi: totalCost > 0 ? profit / totalCost * 100 : 0
+        };
+    }).sort((a, b) => b.profit - a.profit);
+}
+
+function processPotionData() {
+    potionsData = HERB_DATA.map(herbRow => {
+        const [name, , , , unfId] = herbRow;
+        const allRecipes = POTION_RECIPES.filter(([herb]) => herb === name);
+        const hasSuperCombatRecipe = name === SUPER_COMBAT_RECIPE.herb;
+        const accessibleRecipes = allRecipes.filter(([, , level]) => level <= farmingParams.potion.herbloreLevel);
+        const bases = [];
+
+        if (farmingParams.potion.growOwnHerbs) {
+            const selfGrown = getSelfGrownHerbBase(herbRow);
+            if (selfGrown) bases.push(selfGrown);
+        }
+
+        if (farmingParams.potion.buyUnfinished) {
+            const unfinishedPrice = getPrice(unfId);
+            if (unfinishedPrice) {
+                bases.push({
+                    type: 'bought',
+                    cost: unfinishedPrice,
+                    label: 'Bought unfinished potion',
+                    description: `a bought ${name.toLowerCase()} potion (unf)`
+                });
+            }
+        }
+
+        const recipeResults = accessibleRecipes.map(recipe => {
+            const secondaryId = recipe[4];
+            const secondaryName = recipe[3];
+            const secondaryPrice = getPrice(secondaryId);
+            const secondaries = [];
+
+            if (secondaryPrice) {
+                secondaries.push({
+                    type: 'bought',
+                    cost: secondaryPrice,
+                    label: `Bought ${secondaryName}`,
+                    description: `bought ${secondaryName.toLowerCase()}`
+                });
+            }
+
+            if (farmingParams.potion.growOwnSecondaries) {
+                const selfGrownSecondary = getSelfGrownSecondary(secondaryId);
+                if (selfGrownSecondary) secondaries.push(selfGrownSecondary);
+            }
+
+            const routes = [];
+            bases.forEach(base => {
+                secondaries.forEach(secondary => {
+                    const route = calculatePotionRoute(recipe, base, secondary);
+                    if (route) routes.push(route);
+                });
+            });
+            routes.sort((a, b) => b.profit - a.profit);
+
+            return {
+                potionName: recipe[1],
+                level: recipe[2],
+                best: routes[0] || null,
+                routes
+            };
+        });
+
+        if (hasSuperCombatRecipe && farmingParams.potion.herbloreLevel >= SUPER_COMBAT_RECIPE.level) {
+            const routes = calculateSuperCombatRoutes(herbRow, unfId);
+            recipeResults.push({
+                potionName: SUPER_COMBAT_RECIPE.potionName,
+                level: SUPER_COMBAT_RECIPE.level,
+                best: routes[0] || null,
+                routes
+            });
+        }
+
+        const validResults = recipeResults.filter(result => result.best);
+        validResults.sort((a, b) => b.best.profit - a.best.profit);
+        const best = validResults.length ? validResults[0].best : null;
+        const minimumLevel = allRecipes.length ? Math.min(...allRecipes.map(recipe => recipe[2])) : null;
+        const superCombatLocked = hasSuperCombatRecipe && farmingParams.potion.herbloreLevel < SUPER_COMBAT_RECIPE.level ? 1 : 0;
+
+        return {
+            name,
+            recipes: recipeResults,
+            best,
+            minimumLevel,
+            lockedCount: allRecipes.length - accessibleRecipes.length + superCombatLocked
+        };
+    });
+}
+
 function updateCalculations() {
     saveParams();
     if (Object.keys(priceData).length > 0) {
         processHerbData();
         processCoralData();
         processAllotmentData();
+        processPotionData();
         renderHerbs();
+        renderPotions();
         renderCoral();
         renderAllotments();
         updateDisplays();
@@ -837,6 +1224,20 @@ function updateDisplays() {
         ].filter(Boolean);
         const zahurLabel = zahurJobs.length ? `Zahur ${zahurJobs.join(' & ')}` : 'Self-processed';
         formulaText.textContent = `Lvl ${farmingParams.level} | ${compostName} | ${protectedCount} protected | ${deathRatePercent}% death | ${zahurLabel}`;
+    } else if (activeTab === 'potions') {
+        patchesDisplay.textContent = `${getTotalPatches()} herb patches`;
+        const profitableCount = potionsData.filter(item => item.best && item.best.profit > 0).length;
+        yieldDisplay.textContent = `${profitableCount}/15 profitable`;
+        const enabledBases = [
+            farmingParams.potion.growOwnHerbs ? 'self-grown herbs' : null,
+            farmingParams.potion.buyUnfinished ? 'bought unfinished' : null
+        ].filter(Boolean).join(' + ') || 'no base routes';
+        const equipment = [
+            farmingParams.potion.prescriptionGoggles ? 'goggles' : null,
+            farmingParams.potion.amulet === 'chemistry' ? 'chemistry amulet' : null,
+            farmingParams.potion.amulet === 'alchemist' ? "alchemist's amulet" : null
+        ].filter(Boolean).join(' + ') || 'no equipment';
+        formulaText.textContent = `Herblore Lv.${farmingParams.potion.herbloreLevel} | ${enabledBases} | ${equipment} | profit per potion`;
     } else if (activeTab === 'coral') {
         patchesDisplay.textContent = '2 patches';
 
@@ -992,6 +1393,143 @@ function createHerbCard(herb) {
             </div>
         </div>
     `;
+
+    return card;
+}
+
+function sortPotions() {
+    potionsData.sort((a, b) => {
+        if (currentSort === 'name') return a.name.localeCompare(b.name);
+        if (currentSort === 'roi') return (b.best?.roi ?? -Infinity) - (a.best?.roi ?? -Infinity);
+        if (currentSort === 'seed_price') return (a.best?.base.cost ?? Infinity) - (b.best?.base.cost ?? Infinity);
+        return (b.best?.profit ?? -Infinity) - (a.best?.profit ?? -Infinity);
+    });
+}
+
+function renderPotions() {
+    sortPotions();
+    potionsContainer.innerHTML = '';
+    potionsData.forEach(potion => potionsContainer.appendChild(createPotionCard(potion)));
+}
+
+function joinRecommendationItems(items) {
+    if (items.length <= 1) return items[0] || '';
+    if (items.length === 2) return `${items[0]} and ${items[1]}`;
+    return `${items.slice(0, -1).join(', ')}, and ${items[items.length - 1]}`;
+}
+
+function describePotionRecommendation(route) {
+    const equipment = [];
+    if (route.gogglesUsed) equipment.push('Prescription goggles');
+    if (route.amuletLabel) equipment.push(route.amuletLabel.replace(/^(an|a) /i, ''));
+    const equipmentText = equipment.length
+        ? ` while wearing ${joinRecommendationItems(equipment)}`
+        : '';
+    return `Use ${route.base.description} with ${route.secondary.description}${equipmentText} to make ${route.potionName.toLowerCase()}.`;
+}
+
+function createPotionCard(potion) {
+    const card = document.createElement('div');
+    const isProfitable = potion.best && potion.best.profit > 0;
+    card.className = `herb-card potion-card ${isProfitable ? 'profitable' : 'unprofitable'}`;
+
+    if (!potion.best) {
+        const acquisitionDisabled = !farmingParams.potion.growOwnHerbs && !farmingParams.potion.buyUnfinished;
+        let reason = 'Required price data is unavailable for the enabled routes.';
+        if (acquisitionDisabled) {
+            reason = 'Enable self-grown herbs or purchased unfinished potions to calculate a route.';
+        } else if (potion.minimumLevel && farmingParams.potion.herbloreLevel < potion.minimumLevel) {
+            reason = `Requires at least Herblore level ${potion.minimumLevel}.`;
+        }
+
+        card.innerHTML = `
+            <div class="herb-header">
+                <h2 class="herb-name">${potion.name}</h2>
+                <span class="level-req">Unavailable</span>
+            </div>
+            <div class="potion-recommendation potion-no-profit">
+                <strong>No potion route available.</strong>
+                <span>${reason}</span>
+            </div>`;
+        return card;
+    }
+
+    const best = potion.best;
+    const recommendation = isProfitable
+        ? describePotionRecommendation(best)
+        : 'No profitable potions at current prices for this herb. Refer to the Herbs tab for the most profitable output.';
+    const recipeRows = potion.recipes
+        .filter(recipe => recipe.best)
+        .sort((a, b) => b.best.profit - a.best.profit)
+        .map(recipe => {
+            const isBest = recipe.best === best;
+            return `
+                <div class="route-row ${isBest ? 'route-best' : ''}">
+                    <span class="route-name">${isBest ? '★ ' : ''}${recipe.potionName} <span class="level-req">Lv.${recipe.level}</span></span>
+                    <span class="route-profit ${recipe.best.profit >= 0 ? 'profit-positive' : 'profit-negative'}">${formatProfit(recipe.best.profit)}</span>
+                </div>`;
+        })
+        .join('');
+    const lockedText = potion.lockedCount > 0
+        ? `<div class="locked-recipes">${potion.lockedCount} higher-level ${potion.lockedCount === 1 ? 'recipe' : 'recipes'} excluded</div>`
+        : '';
+    const outputLabel = best.amuletChance > 0 ? 'Expected output value' : 'Output value';
+    const secondaryLabel = best.gogglesUsed
+        ? `${best.secondary.label} (0.9 ea avg)`
+        : best.secondary.label;
+    const chargeLine = best.amuletCost > 0 ? `
+        <div class="detail-item">
+            <span class="detail-label">Amulet charges</span>
+            <span class="detail-value">${formatGP(best.amuletCost)}</span>
+        </div>` : '';
+
+    card.innerHTML = `
+        <div class="herb-header">
+            <div class="herb-title">
+                <h2 class="herb-name">${potion.name}</h2>
+                <span class="best-route-badge">${isProfitable ? '★ ' : ''}${best.potionName}</span>
+            </div>
+            <div class="herb-profit ${isProfitable ? 'profit-positive' : 'profit-negative'}">
+                ${formatProfit(best.profit)}
+                <span class="profit-unit">per potion</span>
+            </div>
+        </div>
+
+        <div class="potion-recommendation ${isProfitable ? '' : 'potion-no-profit'}">
+            <strong>${isProfitable ? 'Recommended route' : 'Best available route is not profitable'}</strong>
+            <span>${recommendation}</span>
+        </div>
+
+        <div class="herb-details">
+            <div class="detail-item">
+                <span class="detail-label">Potion base</span>
+                <span class="detail-value">${best.base.label}: ${formatGP(best.base.cost)}</span>
+            </div>
+            <div class="detail-item">
+                <span class="detail-label">Secondary</span>
+                <span class="detail-value">${secondaryLabel}: ${formatGP(best.secondaryCost)}</span>
+            </div>
+            ${chargeLine}
+            <div class="detail-item">
+                <span class="detail-label">Total input cost</span>
+                <span class="detail-value">${formatGP(best.totalCost)}</span>
+            </div>
+            <div class="detail-item">
+                <span class="detail-label">${outputLabel}</span>
+                <span class="detail-value">${formatGP(best.revenue)}</span>
+            </div>
+        </div>
+
+        <div class="route-compare">
+            <div class="route-compare-title">Best route for each accessible potion</div>
+            ${recipeRows}
+            ${lockedText}
+        </div>
+
+        <div class="herb-footer">
+            <span class="roi-badge ${best.roi >= 0 ? 'roi-positive' : 'roi-negative'}">ROI: ${formatROI(best.roi)}</span>
+            <span class="investment-text">Herblore Lv.${best.level}</span>
+        </div>`;
 
     return card;
 }
@@ -1212,14 +1750,18 @@ function createAllotmentCard(allotment) {
 function switchTab(tab) {
     activeTab = tab;
     document.getElementById('tabHerbs').classList.toggle('active', tab === 'herbs');
+    document.getElementById('tabPotions').classList.toggle('active', tab === 'potions');
     document.getElementById('tabCoral').classList.toggle('active', tab === 'coral');
     document.getElementById('tabAllotments').classList.toggle('active', tab === 'allotments');
     herbsContainer.classList.toggle('hidden', tab !== 'herbs');
+    potionsContainer.classList.toggle('hidden', tab !== 'potions');
     coralContainer.classList.toggle('hidden', tab !== 'coral');
     allotmentContainer.classList.toggle('hidden', tab !== 'allotments');
     document.getElementById('herbOnlyParams').classList.toggle('hidden', tab !== 'herbs');
+    document.getElementById('potionOnlyParams').classList.toggle('hidden', tab !== 'potions');
     document.getElementById('coralOnlyParams').classList.toggle('hidden', tab !== 'coral');
     document.getElementById('allotmentOnlyParams').classList.toggle('hidden', tab !== 'allotments');
+    document.getElementById('runsPerDayGroup').classList.toggle('hidden', tab === 'potions');
     updateDisplays();
 }
 

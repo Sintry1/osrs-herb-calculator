@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <meta name="theme-color" content="#2c3e50">
-    <meta name="description" content="OSRS Herb Run Profit Calculator - Calculate profit from herb farming runs">
+    <meta name="description" content="OSRS farming and potion profit calculator using live Grand Exchange prices">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="OSRS Herbs">
@@ -32,6 +32,7 @@
 
         <div class="tab-nav">
             <button class="tab-btn active" id="tabHerbs">🌿 Herbs</button>
+            <button class="tab-btn" id="tabPotions">🧪 Potions</button>
             <button class="tab-btn" id="tabCoral">🪸 Coral</button>
             <button class="tab-btn" id="tabAllotments">🥕 Allotments</button>
         </div>
@@ -46,7 +47,7 @@
     <!-- Parameters Panel -->
     <div class="parameters-panel">
         <button id="toggleParams" class="toggle-params-btn">
-            ⚙️ Farming Parameters <span id="toggleIcon">▼</span>
+            ⚙️ Calculator Parameters <span id="toggleIcon">▼</span>
         </button>
 
         <div id="paramsContent" class="params-content hidden">
@@ -55,7 +56,7 @@
                 <input type="range" id="farmingLevel" min="1" max="99" value="99" class="param-slider">
             </div>
 
-            <div class="param-group">
+            <div class="param-group" id="runsPerDayGroup">
                 <label for="runsPerDay">Runs Per Day: <span id="runsPerDayValue">4</span></label>
                 <input type="range" id="runsPerDay" min="1" max="18" value="6" class="param-slider">
                 <small class="param-hint">Max 18 runs/day (herbs grow every 80 min)</small>
@@ -154,6 +155,66 @@
             </div>
             </div> <!-- end herbOnlyParams -->
 
+            <div id="potionOnlyParams" class="hidden">
+                <div class="param-group">
+                    <label for="herbloreLevel">Herblore Level: <span id="herbloreLevelValue">99</span></label>
+                    <input type="range" id="herbloreLevel" min="1" max="99" value="99" class="param-slider">
+                </div>
+
+                <div class="param-group checkboxes">
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="potionGrowOwnHerbs" checked>
+                        <span>Use self-grown herbs</span>
+                    </label>
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="potionBuyUnfinished" checked>
+                        <span>Buy unfinished potions</span>
+                    </label>
+                    <small class="param-hint">Enabled base routes are compared and the cheapest profitable route is recommended.</small>
+                </div>
+
+                <div class="param-group checkboxes">
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="potionZahurClean">
+                        <span>Zahur cleans self-grown herbs (200 gp each)</span>
+                    </label>
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="potionZahurUnfinished">
+                        <span>Zahur makes unfinished potions (200 gp each)</span>
+                    </label>
+                    <small class="param-hint">Manual cleaning and unfinished-potion mixing have no GP fee. Vials of water are always included.</small>
+                </div>
+
+                <div class="param-group checkboxes">
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="potionGrowOwnSecondaries" checked>
+                        <span>Use self-grown secondaries where supported</span>
+                    </label>
+                    <small class="param-hint">Currently uses the Allotments tab calculation for self-grown snape grass.</small>
+                </div>
+
+                <div class="param-group checkboxes">
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="prescriptionGoggles" checked>
+                        <span>Prescription goggles</span>
+                    </label>
+                </div>
+
+                <div class="param-group">
+                    <label for="potionAmulet">Potion-making amulet:</label>
+                    <select id="potionAmulet" class="param-select">
+                        <option value="none">None</option>
+                        <option value="chemistry">Amulet of chemistry (5% extra dose)</option>
+                        <option value="alchemist" selected>Alchemist's amulet (15% extra dose)</option>
+                    </select>
+                    <small class="param-hint">Expected extra doses and the GE cost of Amulet of chemistry charges are included.</small>
+                </div>
+
+                <div class="param-group">
+                    <small class="param-hint">Self-grown costs inherit the Farming level, patch, compost, diary, protection, and yield settings from the Herbs and Allotments tabs.</small>
+                </div>
+            </div>
+
             <div id="coralOnlyParams" class="hidden">
                 <div class="param-group">
                     <small class="param-hint">Coral nurseries have 2 fixed patches. Compost and diary bonuses do not apply.</small>
@@ -196,8 +257,8 @@
         <select id="sortSelect" class="sort-select">
             <option value="profit">Profit (High to Low)</option>
             <option value="roi">ROI % (High to Low)</option>
-            <option value="name">Herb Name (A-Z)</option>
-            <option value="seed_price">Seed Price (Low to High)</option>
+            <option value="name">Name (A-Z)</option>
+            <option value="seed_price">Seed/Base Price (Low to High)</option>
         </select>
     </div>
 
@@ -210,6 +271,11 @@
     <!-- Herbs Container -->
     <main id="herbsContainer" class="herbs-container">
         <!-- Herb cards will be inserted here by JavaScript -->
+    </main>
+
+    <!-- Potions Container -->
+    <main id="potionsContainer" class="herbs-container hidden">
+        <!-- Potion recommendation cards will be inserted here by JavaScript -->
     </main>
 
     <!-- Coral Container -->
