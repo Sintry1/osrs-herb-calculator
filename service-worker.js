@@ -1,91 +1,105 @@
-// Service Worker for OSRS Herb Profit Calculator
-// Enables offline functionality and caching
+// Service Worker for OSRS Farming Profit Calculator
+// Keeps the app available offline without allowing an old app shell to take over online.
 
-const CACHE_NAME = 'osrs-herb-calc-v9';
-const urlsToCache = [
-    '/',
-    '/index.html',
-    '/style.css',
-    '/app.js',
-    '/manifest.json'
+const CACHE_PREFIX = 'osrs-herb-calc-';
+const CACHE_NAME = `${CACHE_PREFIX}v10`;
+const APP_SHELL = [
+    './',
+    './index.html',
+    './style.css',
+    './app.js',
+    './manifest.json'
 ];
 
-// Install event - cache files
-self.addEventListener('install', (event) => {
+async function cacheSuccessfulResponse(request, response) {
+    if (!response || !response.ok) return;
+    try {
+        const cache = await caches.open(CACHE_NAME);
+        await cache.put(request, response.clone());
+    } catch (error) {
+        console.warn('Unable to update offline cache:', error);
+    }
+}
+
+// Install the current shell and activate it immediately instead of leaving it waiting
+// behind a tab still controlled by the previous version.
+self.addEventListener('install', event => {
     event.waitUntil(
         caches.open(CACHE_NAME)
-            .then((cache) => {
-                console.log('Opened cache');
-                return cache.addAll(urlsToCache);
-            })
-            .catch((error) => {
-                console.log('Cache installation failed:', error);
-            })
+            .then(cache => cache.addAll(APP_SHELL))
+            .then(() => self.skipWaiting())
     );
 });
 
-// Activate event - clean up old caches
-self.addEventListener('activate', (event) => {
+// Remove only this app's obsolete caches, then take control of open pages.
+self.addEventListener('activate', event => {
     event.waitUntil(
-        caches.keys().then((cacheNames) => {
-            return Promise.all(
-                cacheNames.map((cacheName) => {
-                    if (cacheName !== CACHE_NAME) {
-                        console.log('Deleting old cache:', cacheName);
-                        return caches.delete(cacheName);
-                    }
-                })
-            );
-        })
+        caches.keys()
+            .then(cacheNames => Promise.all(
+                cacheNames
+                    .filter(cacheName => cacheName.startsWith(CACHE_PREFIX) && cacheName !== CACHE_NAME)
+                    .map(cacheName => caches.delete(cacheName))
+            ))
+            .then(() => self.clients.claim())
     );
 });
 
-// Fetch event - serve from cache, fallback to network
-self.addEventListener('fetch', (event) => {
-    // For API requests, always try network first
-    if (event.request.url.includes('prices.runescape.wiki')) {
+// Lets the page promote a waiting worker as a fallback for browsers that found the
+// update before this version's automatic skipWaiting behaviour was installed.
+self.addEventListener('message', event => {
+    if (event.data && event.data.type === 'SKIP_WAITING') {
+        self.skipWaiting();
+    }
+});
+
+self.addEventListener('fetch', event => {
+    const request = event.request;
+    if (request.method !== 'GET') return;
+
+    const requestUrl = new URL(request.url);
+
+    // GE prices should be live when possible, with the last successful response as
+    // an offline fallback.
+    if (requestUrl.hostname === 'prices.runescape.wiki') {
         event.respondWith(
-            fetch(event.request)
-                .then((response) => {
-                    // Clone the response and cache it
-                    const responseClone = response.clone();
-                    caches.open(CACHE_NAME).then((cache) => {
-                        cache.put(event.request, responseClone);
-                    });
+            fetch(request)
+                .then(async response => {
+                    await cacheSuccessfulResponse(request, response);
                     return response;
                 })
-                .catch(() => {
-                    // If network fails, try cache
-                    return caches.match(event.request);
-                })
+                .catch(() => caches.match(request))
         );
         return;
     }
 
-    // For other requests, cache first, then network
-    event.respondWith(
-        caches.match(event.request)
-            .then((response) => {
-                if (response) {
+    // Do not cache unrelated third-party requests.
+    if (requestUrl.origin !== self.location.origin) return;
+
+    // Navigations are network-first so returning to the site cannot resurrect an old
+    // index.html. The cached shell remains available when offline.
+    if (request.mode === 'navigate') {
+        event.respondWith(
+            fetch(request)
+                .then(async response => {
+                    await cacheSuccessfulResponse(request, response);
                     return response;
-                }
+                })
+                .catch(async () => (
+                    await caches.match(request) ||
+                    await caches.match('./index.html') ||
+                    await caches.match('./')
+                ))
+        );
+        return;
+    }
 
-                return fetch(event.request)
-                    .then((response) => {
-                        // Don't cache if not a valid response
-                        if (!response || response.status !== 200 || response.type === 'error') {
-                            return response;
-                        }
-
-                        const responseClone = response.clone();
-
-                        caches.open(CACHE_NAME)
-                            .then((cache) => {
-                                cache.put(event.request, responseClone);
-                            });
-
-                        return response;
-                    });
+    // App assets also prefer the deployed version. Cache is only the offline fallback.
+    event.respondWith(
+        fetch(request)
+            .then(async response => {
+                await cacheSuccessfulResponse(request, response);
+                return response;
             })
+            .catch(() => caches.match(request))
     );
 });

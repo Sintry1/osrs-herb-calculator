@@ -1780,9 +1780,37 @@ function setLoading(isLoading) {
 // Register Service Worker for PWA
 if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./service-worker.js')
+        const wasControlled = Boolean(navigator.serviceWorker.controller);
+        let reloadingForUpdate = false;
+
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+            if (wasControlled && !reloadingForUpdate) {
+                reloadingForUpdate = true;
+                window.location.reload();
+            }
+        });
+
+        navigator.serviceWorker.register('./service-worker.js', { updateViaCache: 'none' })
             .then(registration => {
                 console.log('ServiceWorker registered:', registration);
+                registration.update().catch(error => {
+                    console.warn('ServiceWorker update check failed:', error);
+                });
+
+                if (registration.waiting) {
+                    registration.waiting.postMessage({ type: 'SKIP_WAITING' });
+                }
+
+                registration.addEventListener('updatefound', () => {
+                    const installingWorker = registration.installing;
+                    if (!installingWorker) return;
+
+                    installingWorker.addEventListener('statechange', () => {
+                        if (installingWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                            installingWorker.postMessage({ type: 'SKIP_WAITING' });
+                        }
+                    });
+                });
             })
             .catch(error => {
                 console.log('ServiceWorker registration failed:', error);
