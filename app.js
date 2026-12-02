@@ -128,6 +128,8 @@ let farmingParams = {
     numAllotmentPatches: 9, // Standard areas: Falador, Ardougne, Catherby, Canifis, Port Phasmatys, Hosidius + more
     allotmentProtection: false, // Pay gardener per patch
     whiteLily: false,           // Grow white lily in flower patches (1 seed per 2 allotment patches)
+    // Manual herb seed prices, keyed by herb name. A herb with no entry uses the live GE price.
+    seedPriceOverrides: {},
     // Potion optimiser parameters
     potion: {
         herbloreLevel: 99,
@@ -156,7 +158,8 @@ function loadParams() {
             // Merge saved values onto defaults to handle new keys added in future
             farmingParams = Object.assign({}, farmingParams, parsed, {
                 patches: Object.assign({}, farmingParams.patches, parsed.patches || {}),
-                potion: Object.assign({}, farmingParams.potion, parsed.potion || {})
+                potion: Object.assign({}, farmingParams.potion, parsed.potion || {}),
+                seedPriceOverrides: Object.assign({}, parsed.seedPriceOverrides || {})
             });
         }
     } catch (e) {
@@ -365,6 +368,30 @@ patchHosidiusCheck.addEventListener('change', (e) => {
 patchCivitasCheck.addEventListener('change', (e) => {
     farmingParams.patches.civitas = e.target.checked;
     updateCalculations();
+});
+
+// Per-herb manual seed price. Applied on 'change' (blur / Enter) rather than every keystroke,
+// since recalculating re-renders and re-sorts the cards.
+herbsContainer.addEventListener('change', (e) => {
+    const input = e.target.closest('.seed-price-input');
+    if (input) setSeedPriceOverride(input.dataset.herb, input.value);
+});
+
+herbsContainer.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.classList.contains('seed-price-input')) {
+        e.target.blur();
+    }
+});
+
+// Keep focus in the input when the reset button is pressed, so the input's blur doesn't
+// re-render the card (and remove the button) before the click lands.
+herbsContainer.addEventListener('mousedown', (e) => {
+    if (e.target.closest('.seed-price-reset')) e.preventDefault();
+});
+
+herbsContainer.addEventListener('click', (e) => {
+    const reset = e.target.closest('.seed-price-reset');
+    if (reset) setSeedPriceOverride(reset.dataset.herb, '');
 });
 
 // Tab navigation
@@ -634,6 +661,26 @@ function getPrice(itemId) {
     return high || low || null;
 }
 
+// Seed price used for a herb's calculations: the user's manual price when one is set for
+// that herb, otherwise the live GE price. Each herb is independent.
+function getHerbSeedPrice(name, seedId) {
+    const gePrice = getPrice(seedId);
+    const override = farmingParams.seedPriceOverrides[name];
+    const isManual = typeof override === 'number' && Number.isFinite(override) && override >= 0;
+    return { price: isManual ? override : gePrice, gePrice, isManual };
+}
+
+function setSeedPriceOverride(name, value) {
+    const trimmed = String(value).replace(/[,\s]/g, '');
+    const parsed = trimmed === '' ? NaN : Number(trimmed);
+    if (Number.isFinite(parsed) && parsed >= 0) {
+        farmingParams.seedPriceOverrides[name] = Math.round(parsed);
+    } else {
+        delete farmingParams.seedPriceOverrides[name];
+    }
+    updateCalculations();
+}
+
 // Herb product options: what the harvest is sold as
 const HERB_PRODUCTS = {
     grimy: { label: 'Grimy herbs', priceLabel: 'Grimy Price' },
@@ -676,7 +723,8 @@ function syncZahurHint() {
 }
 
 function calculateProfit(seedPrice, salePrice, processingCostPerHerb, totalYield, totalPatches) {
-    if (!seedPrice || !salePrice) {
+    // A seed price of 0 is valid (a manual price for seeds you got for free).
+    if (seedPrice == null || !salePrice) {
         return { profit: 0, roi: 0, yieldPerPatch: 0, investment: 0, processingCost: 0, revenue: 0 };
     }
 
@@ -772,13 +820,13 @@ function processHerbData() {
     herbsData = [];
 
     HERB_DATA.forEach(([name, seedId, grimyId, cleanId, unfId, lowCTS, highCTS]) => {
-        const seedPrice = getPrice(seedId);
+        const { price: seedPrice, gePrice: geSeedPrice, isManual: seedPriceManual } = getHerbSeedPrice(name, seedId);
         const grimyPrice = getPrice(grimyId);
         const cleanPrice = getPrice(cleanId);
         const unfPotionPrice = getPrice(unfId);
         const prices = { grimyPrice, cleanPrice, unfPotionPrice };
 
-        if (!seedPrice) return;
+        if (seedPrice == null) return;
 
         const totalYield = calculateTotalYield(lowCTS, highCTS);
         const totalPatches = getTotalPatches();
@@ -793,6 +841,8 @@ function processHerbData() {
         herbsData.push({
             name,
             seedPrice,
+            geSeedPrice,
+            seedPriceManual,
             grimyPrice,
             cleanPrice,
             unfPotionPrice,
@@ -897,10 +947,10 @@ function getHerbIngredientName(name) {
 
 function getSelfGrownCleanHerbBase(herbRow) {
     const [name, seedId, , , , lowCTS, highCTS] = herbRow;
-    const seedPrice = getPrice(seedId);
+    const seedPrice = getHerbSeedPrice(name, seedId).price;
     const totalYield = calculateTotalYield(lowCTS, highCTS);
     const numPatches = getTotalPatches();
-    if (!seedPrice || totalYield <= 0 || numPatches <= 0) return null;
+    if (seedPrice == null || totalYield <= 0 || numPatches <= 0) return null;
 
     const farmingCostPerHerb = (seedPrice * numPatches) / totalYield;
     const cleaningCost = farmingParams.potion.zahurClean ? ZAHUR_FEE : 0;
@@ -1304,6 +1354,7 @@ function createHerbCard(herb) {
     const profitPerDay = herb.profit * runs;
     const profitPerWeek = profitPerDay * 7;
     const priceLabel = HERB_PRODUCTS[herb.bestProduct].priceLabel;
+    const seedInputId = `seedPrice-${herb.name.replace(/\s+/g, '-')}`;
 
     const processingLine = herb.processingCost > 0 ? `
             <div class="detail-item">
@@ -1342,9 +1393,16 @@ function createHerbCard(herb) {
                 <span class="detail-label">Total Yield</span>
                 <span class="detail-value">${Math.round(herb.totalYield)} (${Math.round(avgYieldPerPatch)}/patch avg)</span>
             </div>
-            <div class="detail-item">
-                <span class="detail-label">Seed Price</span>
-                <span class="detail-value">${formatGP(herb.seedPrice)}</span>
+            <div class="detail-item seed-price-item">
+                <label class="detail-label" for="${seedInputId}">Seed Price${herb.seedPriceManual ? ' <span class="manual-tag">Manual</span>' : ''}</label>
+                <div class="seed-price-input-row">
+                    <input type="text" inputmode="numeric" id="${seedInputId}" class="seed-price-input ${herb.seedPriceManual ? 'is-manual' : ''}"
+                        data-herb="${herb.name}" value="${herb.seedPriceManual ? herb.seedPrice : ''}"
+                        placeholder="${herb.geSeedPrice != null ? Math.round(herb.geSeedPrice).toLocaleString() : 'N/A'}"
+                        aria-label="Manual seed price for ${herb.name} (leave empty to use GE price)">
+                    ${herb.seedPriceManual ? `<button type="button" class="seed-price-reset" data-herb="${herb.name}" title="Use GE price" aria-label="Use GE price for ${herb.name}">✕</button>` : ''}
+                </div>
+                <small class="seed-price-hint">${herb.seedPriceManual ? `GE: ${formatGP(herb.geSeedPrice)}` : 'GE price · tap to override'}</small>
             </div>
             <div class="detail-item">
                 <span class="detail-label">${priceLabel}</span>

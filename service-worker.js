@@ -2,7 +2,7 @@
 // Keeps the app available offline without allowing an old app shell to take over online.
 
 const CACHE_PREFIX = 'osrs-herb-calc-';
-const CACHE_NAME = `${CACHE_PREFIX}v10`;
+const CACHE_NAME = `${CACHE_PREFIX}v11`;
 const APP_SHELL = [
     './',
     './index.html',
